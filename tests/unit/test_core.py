@@ -51,7 +51,7 @@ class TestModel(unittest.TestCase):
         )
         self._assert(
             expected_probabilities, predicted_probabilities,
-            OUTPUT_GRAD_CAM_PATHS
+            grad_cam_paths
         )
 
     def test_predict_images_simple_preprocessing(self) -> None:

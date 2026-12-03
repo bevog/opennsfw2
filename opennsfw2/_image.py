@@ -11,6 +11,13 @@ from PIL import Image  # type: ignore
 from ._compat import ops_cast, ops_image_resize
 from ._typing import KerasTensor, NDFloat32Array
 
+# Pillow >= 9.1 prefers Image.Resampling; keep a fallback for older versions.
+_RESAMPLE_BILINEAR = getattr(
+    getattr(Image, "Resampling", Image),
+    "BILINEAR",
+    getattr(Image, "BILINEAR"),  # pylint: disable=no-member
+)
+
 
 class Preprocessing(str, Enum):
     YAHOO = "YAHOO"
@@ -32,7 +39,7 @@ def preprocess_image(
 
     if preprocessing == Preprocessing.YAHOO:
         pil_image_resized = pil_image.resize(
-            (256, 256), resample=Image.BILINEAR  # pylint: disable=no-member
+            (256, 256), resample=_RESAMPLE_BILINEAR
         )
 
         # This step, migrated from the original TF1 version, is probably for introducing
@@ -54,9 +61,12 @@ def preprocess_image(
 
     elif preprocessing == Preprocessing.SIMPLE:
         pil_image_resized = pil_image.resize(
-            (224, 224), resample=Image.BILINEAR  # pylint: disable=no-member
+            (224, 224), resample=_RESAMPLE_BILINEAR
         )
         image = np.array(pil_image_resized).astype(np.float32)
+
+    else:
+        raise ValueError(f"Invalid preprocessing option: {preprocessing!r}")
 
     # RGB to BGR
     image = image[:, :, ::-1]
@@ -92,6 +102,9 @@ def preprocess_image_tensor(
 
     elif preprocessing == Preprocessing.SIMPLE:
         image = ops_image_resize(image, (224, 224), interpolation="bilinear")
+
+    else:
+        raise ValueError(f"Invalid preprocessing option: {preprocessing!r}")
 
     # RGB to BGR.
     image = image[..., ::-1]  # type: ignore

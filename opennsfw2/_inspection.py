@@ -36,9 +36,10 @@ def make_grad_cam_heatmap(
     )
 
     with tf.GradientTape() as tape:
-        last_conv_layer_output, output = grad_model(
-            np.expand_dims(preprocessed_image, 0)
-        )
+        batch = np.expand_dims(preprocessed_image, 0)
+        # Key by input name to avoid Keras 3 Functional structure mismatch warnings.
+        model_inputs = {grad_model.inputs[0].name: batch}
+        last_conv_layer_output, output = grad_model(model_inputs)
         if prediction_index is None:
             prediction_index = tf.argmax(output[0])
         class_channel = output[:, prediction_index]

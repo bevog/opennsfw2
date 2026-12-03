@@ -33,6 +33,15 @@ def _load_pil_image(image_handle: Union[str, Image.Image]) -> Image.Image:
     return Image.open(image_handle)
 
 
+def _close_if_path_handle(
+        image_handle: Union[str, Image.Image],
+        pil_image: Image.Image,
+) -> None:
+    """Close images we opened from a path; leave caller-owned PIL images alone."""
+    if isinstance(image_handle, str):
+        pil_image.close()
+
+
 def predict_image(
         image_handle: Union[str, Image.Image],
         preprocessing: Preprocessing = Preprocessing.YAHOO,
@@ -45,20 +54,22 @@ def predict_image(
     Optionally generate and save the Grad-CAM plot.
     """
     pil_image = _load_pil_image(image_handle)
-    image = preprocess_image(pil_image, preprocessing)
-    _update_global_model_if_needed(weights_path)
-    assert global_model is not None
-    nsfw_probability = float(global_model(np.expand_dims(image, 0))[0][1])
+    try:
+        image = preprocess_image(pil_image, preprocessing)
+        _update_global_model_if_needed(weights_path)
+        assert global_model is not None
+        nsfw_probability = float(global_model(np.expand_dims(image, 0))[0][1])
 
-    if grad_cam_path is not None:
-        # TensorFlow will only be imported here.
-        from ._inspection import make_and_save_nsfw_grad_cam
+        if grad_cam_path is not None:
+            # TensorFlow will only be imported here.
+            from ._inspection import make_and_save_nsfw_grad_cam
 
-        make_and_save_nsfw_grad_cam(
-            pil_image, preprocessing, global_model, grad_cam_path, alpha
-        )
-
-    return nsfw_probability
+            make_and_save_nsfw_grad_cam(
+                pil_image, preprocessing, global_model, grad_cam_path, alpha
+            )
+        return nsfw_probability
+    finally:
+        _close_if_path_handle(image_handle, pil_image)
 
 
 def _predict_from_image_handles_in_batches(
@@ -75,10 +86,13 @@ def _predict_from_image_handles_in_batches(
     prediction_batches: List[Any] = []
     for i in range(0, len(image_handles), batch_size):
         handle_batch = image_handles[i: i + batch_size]
-        image_batch = [
-            preprocess_image(_load_pil_image(handle), preprocessing)
-            for handle in handle_batch
-        ]
+        image_batch = []
+        for handle in handle_batch:
+            pil_image = _load_pil_image(handle)
+            try:
+                image_batch.append(preprocess_image(pil_image, preprocessing))
+            finally:
+                _close_if_path_handle(handle, pil_image)
         prediction_batches.append(model_(np.array(image_batch)))
     predictions: NDFloat32Array = np.concatenate(prediction_batches, axis=0)
     return predictions
@@ -109,9 +123,12 @@ def predict_images(
         for image_handle, grad_cam_path in zip(image_handles, grad_cam_paths):
             assert isinstance(image_handle, (str, Image.Image))  # For mypy.
             pil_image = _load_pil_image(image_handle)
-            make_and_save_nsfw_grad_cam(
-                pil_image, preprocessing, global_model, grad_cam_path, alpha
-            )
+            try:
+                make_and_save_nsfw_grad_cam(
+                    pil_image, preprocessing, global_model, grad_cam_path, alpha
+                )
+            finally:
+                _close_if_path_handle(image_handle, pil_image)
 
     return nsfw_probabilities
 
